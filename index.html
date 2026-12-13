@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Simulador POCO X7 Pro</title>
+<style>
+  body { font-family: system-ui, sans-serif; background: #121212; color: #f5f5f5; max-width: 600px; margin: 20px auto; padding: 20px; }
+  .card { background: #1e1e1e; padding: 20px; border-radius: 12px; margin-bottom: 15px; border: 1px solid #333; }
+  h2 { color: #ffd400; margin-top: 0; }
+  label { display: flex; justify-content: space-between; margin: 12px 0 4px; font-weight: bold; }
+  input[type=range], select { width: 100%; padding: 6px; border-radius: 6px; background: #2c2c2c; color: #fff; border: 1px solid #444; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 15px; }
+  .stat { background: #262626; padding: 15px; border-radius: 8px; text-align: center; }
+  .stat-val { font-size: 1.6em; font-weight: bold; color: #ffd400; }
+  .warn { color: #ff5252; }
+  .ok { color: #69f0ae; }
+</style>
+</head>
+<body>
+
+<div class="card">
+  <h2>⚡ Simulador POCO X7 Pro</h2>
+  <p style="font-size: 0.9em; color: #aaa;">Dimensity 8400-Ultra • 6000 mAh Si/C • LiquidCool 4.0</p>
+
+  <label>Temperatura Ambiente: <span id="v-amb">30 °C</span></label>
+  <input type="range" id="amb" min="15" max="42" value="30">
+
+  <label>Tipo de Uso:</label>
+  <select id="uso">
+    <option value="ligero">Redes sociales / Videos / Navegación</option>
+    <option value="camara">Grabación 4K / Cámara continua</option>
+    <option value="gaming" selected>Gaming exigente (Genshin / Warzone 120Hz)</option>
+    <option value="carga90">Carga rápida 90W (Modo Boost activo)</option>
+  </select>
+
+  <label>Años de Uso: <span id="v-anos">1.5 años</span></label>
+  <input type="range" id="anos" min="0" max="5" step="0.5" value="1.5">
+
+  <label>Cargas completas por día: <span id="v-ciclos">1.2 / día</span></label>
+  <input type="range" id="ciclos" min="0.5" max="2.5" step="0.1" value="1.2">
+
+  <label>¿Usas Cooler externo?:</label>
+  <select id="cooler">
+    <option value="no" selected>No (Solo disipación interna)</option>
+    <option value="si">Sí (Ventilador / Peltier acoplado)</option>
+  </select>
+</div>
+
+<div class="card">
+  <div class="grid">
+    <div class="stat">
+      <div>Temp. Batería / Chasis</div>
+      <div class="stat-val" id="res-temp">-- °C</div>
+    </div>
+    <div class="stat">
+      <div>Salud de Batería</div>
+      <div class="stat-val" id="res-salud">-- %</div>
+    </div>
+    <div class="stat">
+      <div>Capacidad Real</div>
+      <div class="stat-val" id="res-mah">-- mAh</div>
+    </div>
+    <div class="stat">
+      <div>Estabilidad FPS / CPU</div>
+      <div class="stat-val" id="res-perf">-- %</div>
+    </div>
+  </div>
+  <p id="res-nota" style="margin-top: 15px; font-size: 0.95em; line-height: 1.4;"></p>
+</div>
+
+<script>
+  const ids = ['amb', 'uso', 'anos', 'ciclos', 'cooler'];
+  ids.forEach(id => document.getElementById(id).addEventListener('input', calcular));
+
+  function calcular() {
+    const amb = parseFloat(document.getElementById('amb').value);
+    const uso = document.getElementById('uso').value;
+    const anos = parseFloat(document.getElementById('anos').value);
+    const ciclosDia = parseFloat(document.getElementById('ciclos').value);
+    const cooler = document.getElementById('cooler').value;
+
+    document.getElementById('v-amb').textContent = amb + ' °C';
+    document.getElementById('v-anos').textContent = anos + (anos === 1 ? ' año' : ' años');
+    document.getElementById('v-ciclos').textContent = ciclosDia + ' / día';
+
+    // Carga térmica base según escenario
+    const deltaUso = { ligero: 4.5, camara: 10.5, gaming: 14.5, carga90: 12.0 }[uso];
+    // Desgaste de pasta/cámara de vapor por años (+0.5°C por año)
+    const desgasteTermico = anos * 0.5;
+    const reduccionCooler = (cooler === 'si') ? -6.5 : 0;
+
+    let temp = amb + deltaUso + desgasteTermico + reduccionCooler;
+    temp = Math.max(amb, Math.round(temp * 10) / 10);
+
+    // Ciclos totales y degradación (POCO garantiza ~80% tras 1600 ciclos)
+    const ciclosTotales = anos * 365 * ciclosDia;
+    const factorCalor = temp > 41 ? 1.25 : 1.0; // El calor acelera desgaste
+    let perdida = (ciclosTotales / 1600) * 20 * factorCalor;
+    let salud = Math.max(55, Math.round(100 - perdida));
+    let mah = Math.round(6000 * (salud / 100));
+
+    // Estrangulamiento térmico (Thermal Throttling) a partir de 43°C en batería
+    let perf = 100;
+    if (temp > 43) perf -= (temp - 43) * 4.5;
+    if (salud < 80) perf -= (80 - salud) * 0.5;
+    perf = Math.max(50, Math.min(100, Math.round(perf)));
+
+    const elTemp = document.getElementById('res-temp');
+    elTemp.textContent = temp + ' °C';
+    elTemp.className = 'stat-val ' + (temp >= 44 ? 'warn' : 'ok');
+
+    document.getElementById('res-salud').textContent = salud + ' %';
+    document.getElementById('res-mah').textContent = mah + ' mAh';
+    document.getElementById('res-perf').textContent = perf + ' %';
+
+    let nota = `Tras ${Math.round(ciclosTotales)} ciclos de carga: `;
+    if (temp >= 45) nota += "⚠️ Temperatura alta. HyperOS reducirá brillo y frecuencia del Dimensity 8400-Ultra para proteger la batería.";
+    else if (temp >= 41) nota += "🟡 Tibio/Caliente, dentro del rango normal de trabajo pesado sin riesgo físico.";
+    else nota += "🟢 Temperatura óptima. El sistema LiquidCool 4.0 mantiene el rendimiento al máximo.";
+    document.getElementById('res-nota').textContent = nota;
+  }
+  calcular();
+</script>
+</body>
+</html>
+       
